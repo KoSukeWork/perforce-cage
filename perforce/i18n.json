@@ -1,0 +1,62 @@
+{
+  "zh-CN": {
+    "displayName": "Perforce",
+    "description": "查看工作区中已打开的文件和差异，打开文件进行编辑，并整理待提交的 changelist。"
+  },
+  "zh-TW": {
+    "displayName": "Perforce",
+    "description": "檢視工作區中已開啟的檔案和差異、開啟檔案以進行編輯，並整理待提交的變更清單。"
+  },
+  "ru": {
+    "displayName": "Perforce",
+    "description": "Показывает открытые файлы и различия в рабочей области, открывает файлы для редактирования и упорядочивает ожидающие отправки списки изменений."
+  },
+  "ar": {
+    "displayName": "Perforce",
+    "description": "يعرض الملفات المفتوحة والفروق في مساحة العمل، ويفتح الملفات للتحرير، وينظّم قوائم التغييرات المعلّقة."
+  },
+  "fa": {
+    "displayName": "Perforce",
+    "description": "فایل‌های باز و تفاوت‌های فضای کاری را نشان می‌دهد، فایل‌ها را برای ویرایش باز می‌کند و فهرست‌های تغییرات در انتظار ارسال را مرتب می‌کند."
+  },
+  "ko": {
+    "displayName": "Perforce",
+    "description": "작업 공간에서 열린 파일과 변경 내용을 확인하고, 파일을 편집용으로 열며, 제출 대기 중인 변경 목록을 정리합니다."
+  },
+  "es": {
+    "displayName": "Perforce",
+    "description": "Muestra los archivos abiertos y las diferencias del espacio de trabajo, abre archivos para su edición y organiza las listas de cambios pendientes."
+  },
+  "my": {
+    "displayName": "Perforce",
+    "description": "အလုပ်နေရာရှိ ဖွင့်ထားသောဖိုင်များနှင့် ပြောင်းလဲချက်များကို ကြည့်ရှုနိုင်သည်။ ဖိုင်များကို တည်းဖြတ်ရန် ဖွင့်ပြီး တင်သွင်းရန် စောင့်ဆိုင်းနေသော ပြောင်းလဲချက်စာရင်းများကို စီမံနိုင်သည်။"
+  },
+  "be": {
+    "displayName": "Perforce",
+    "description": "Паказвае адкрытыя файлы і адрозненні ў працоўнай вобласці, адкрывае файлы для рэдагавання і ўпарадкоўвае спісы змен, якія чакаюць адпраўкі."
+  },
+  "ps": {
+    "displayName": "Perforce",
+    "description": "په کاري ځای کې پرانیستي فایلونه او توپیرونه ښيي، فایلونه د سمون لپاره پرانیزي او د لېږلو په تمه د بدلونونو لېستونه تنظیموي."
+  },
+  "prs": {
+    "displayName": "Perforce",
+    "description": "فایل‌های باز و تفاوت‌ها را در فضای کاری نشان می‌دهد، فایل‌ها را برای ویرایش باز می‌کند و فهرست‌های تغییرات در انتظار ارسال را تنظیم می‌کند."
+  },
+  "am": {
+    "displayName": "Perforce",
+    "description": "በሥራ ቦታ የተከፈቱ ፋይሎችንና ልዩነቶቻቸውን ያሳያል፣ ፋይሎችን ለማርትዕ ይከፍታል፣ ለማስገባት የሚጠባበቁ የለውጥ ዝርዝሮችንም ያደራጃል።"
+  },
+  "so": {
+    "displayName": "Perforce",
+    "description": "Waxay muujisaa faylasha furan iyo farqiga ka jira goobta shaqada, faylasha ayay u furtaa tafatir, waxayna habaysaa liisaska isbeddellada sugaya gudbinta."
+  },
+  "ti": {
+    "displayName": "Perforce",
+    "description": "ኣብ ቦታ ስራሕ ዝተኸፍቱ ፋይላትን ፍልልያቶምን የርኢ፣ ፋይላት ንምእራም ይኸፍት፣ ንምቕራብ ዝጽበዩ ዝርዝራት ለውጥታት ድማ የወድብ።"
+  },
+  "fr": {
+    "displayName": "Perforce",
+    "description": "Affiche les fichiers ouverts et les différences dans l’espace de travail, ouvre des fichiers pour modification et organise les listes de modifications en attente."
+  }
+}

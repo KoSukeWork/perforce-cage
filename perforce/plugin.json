@@ -1,0 +1,25 @@
+{
+  "name": "perforce",
+  "displayName": "Perforce",
+  "version": "0.1.0",
+  "description": "Inspect workspace changes, open files for edit, and organize pending changelists.",
+  "engines": { "cage": ">=0.2.5" },
+  "kind": "host",
+  "platforms": ["windows"],
+  "permissions": ["files", "commands", "network"],
+  "categories": ["developer"],
+  "contributes": {
+    "mcpServers": [
+      {
+        "id": "perforce",
+        "command": [
+          "uv", "run", "--no-project",
+          "--python", ">=3.13",
+          "--with", "mcp==1.25.0",
+          "--exclude-newer", "2025-12-21T00:00:00Z",
+          "python", "server.py", "${PROJECT_DIR}"
+        ]
+      }
+    ]
+  }
+}
