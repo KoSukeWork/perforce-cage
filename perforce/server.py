@@ -1,9 +1,10 @@
 import io
 import json
 import marshal
+import ntpath
 import os
 import re
-import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -15,19 +16,55 @@ from pydantic import Field
 
 
 server = FastMCP("Perforce", log_level="WARNING")
-project = Path(sys.argv[1]).resolve()
+project: Path
 ChangeNumber = Annotated[int, Field(gt=0, le=2_147_483_647)]
 ResultLimit = Annotated[int, Field(ge=1, le=100)]
 MAX_DIFF_CHARS = 48_000
+EMPTY_SETTING_SOURCE = re.compile(
+    rb"[ \t]+\((?:set(?: -s)?|config '[^\r\n]*'|enviro '[^\r\n]*')\)[ \t]*",
+    re.IGNORECASE,
+)
+
+
+def project_directory(argv: list[str]) -> Path:
+    hint = "Perforce requires an existing absolute project directory without links or reparse points."
+    if len(argv) != 2 or not argv[1] or argv[1] == "${PROJECT_DIR}":
+        raise SystemExit(hint)
+    directory = Path(argv[1])
+    if not directory.is_absolute() or ".." in directory.parts:
+        raise SystemExit(hint)
+    try:
+        for component in (directory, *directory.parents):
+            metadata = component.lstat()
+            reparse = getattr(metadata, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+            if not stat.S_ISDIR(metadata.st_mode) or reparse:
+                raise SystemExit(hint)
+        return directory.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError):
+        raise SystemExit(hint) from None
+
+
+def p4_executable() -> Path:
+    # An explicit executable path avoids Windows' implicit working-directory search.
+    ignored = {Path.cwd().resolve(), project}
+    for entry in os.get_exec_path():
+        directory = Path(entry.strip('"'))
+        if not directory.is_absolute():
+            continue
+        try:
+            directory = directory.resolve()
+            if directory not in ignored and (directory / "p4.exe").is_file():
+                return directory / "p4.exe"
+        except (OSError, RuntimeError, ValueError):
+            continue
+    raise ToolError("Perforce CLI (p4.exe) was not found in an absolute PATH directory.")
 
 
 def p4_process(*args: str, data: bytes = b"", timeout: int = 35) -> subprocess.CompletedProcess:
-    executable = shutil.which("p4.exe")
-    if executable is None:
-        raise ToolError("Perforce CLI (p4.exe) was not found on PATH.")
+    executable = p4_executable()
     try:
         return subprocess.run(
-            [executable, "--aliases=off", "-L", "en", "-d", str(project), *args],
+            [str(executable), "--aliases=off", "-L", "en", "-d", str(project), *args],
             cwd=project,
             input=data,
             capture_output=True,
@@ -65,9 +102,11 @@ def run_p4(*args: str, client: str | None = None, form: dict[str, str] | None = 
                     )
                     for key, value in record.items()
                 })
+        if not all(isinstance(row, dict) for row in rows):
+            raise ValueError("Expected Perforce records")
+        errors = [str(row.get("data") or "") for row in rows if (row.get("severity") or 0) >= 3]
     except (UnicodeDecodeError, ValueError, EOFError, TypeError) as error:
         raise ToolError(f"p4 {args[0]} returned an unexpected response.") from error
-    errors = [row.get("data", "") for row in rows if row.get("severity", 0) >= 3]
     if result.returncode or errors:
         if any("not logged in" in message.lower() or "password" in message.lower() for message in errors):
             raise ToolError("Perforce login is required. Run p4 login in your own terminal.")
@@ -87,6 +126,26 @@ def file_spec(path: Path) -> str:
     return path_text
 
 
+def has_project_mapping(mappings: list[dict]) -> bool:
+    # A later exclusion cancels an earlier mapping it fully covers. An excluded
+    # child does not cancel the rest of a mapped directory, and a later add-back
+    # can map part of an otherwise excluded directory.
+    exclusions = set()
+    excluded_subtrees = []
+    for row in reversed(mappings):
+        path = row.get("path")
+        if not isinstance(path, str) or not path:
+            continue
+        path = ntpath.normcase(ntpath.normpath(path))
+        if "unmap" in row:
+            exclusions.add(path)
+            if path.endswith("\\..."):
+                excluded_subtrees.append(path[:-3])
+        elif path not in exclusions and not any(path.startswith(prefix) for prefix in excluded_subtrees):
+            return True
+    return False
+
+
 def workspace() -> tuple[str, str, str]:
     if not project.is_dir():
         raise ToolError("Open a local directory mapped to a Perforce workspace.")
@@ -98,7 +157,7 @@ def workspace() -> tuple[str, str, str]:
         raise ToolError("Open a directory inside the Perforce workspace selected by the local configuration.")
     scope = file_spec(project).rstrip("\\/") + os.sep + "..."
     mappings = run_p4("where", scope, client=client)
-    if not any(row.get("path") and "unmap" not in row for row in mappings):
+    if not has_project_mapping(mappings):
         raise ToolError("The open project directory has no files mapped by the active Perforce client.")
     return client, user, scope
 
@@ -167,26 +226,43 @@ def p4_pending_changes(limit: ResultLimit = 25) -> dict:
     return {"changes": changes, "limit": limit}
 
 
+def require_builtin_diff() -> None:
+    for key in ("P4DIFF", "P4DIFFUNICODE"):
+        setting = p4_process("set", key, timeout=5)
+        if setting.returncode:
+            raise ToolError("Could not verify the Perforce built-in diff settings.")
+        for line in setting.stdout.splitlines():
+            if not line.strip():
+                continue
+            name, separator, value = line.partition(b"=")
+            if not separator or name.strip().upper() != key.encode("ascii"):
+                raise ToolError("Could not verify the Perforce built-in diff settings.")
+            if value.strip() and not EMPTY_SETTING_SOURCE.fullmatch(value):
+                raise ToolError(f"{key} selects an external diff program. Clear it to use the built-in diff.")
+
+
 @server.tool()
 def p4_diff(path: Annotated[str, Field(description="File path relative to the open project directory.")]) -> dict:
     """Compare one local file with its last synced Perforce revision."""
     client, _, _ = workspace()
     spec = local_file(path, client)
-    setting = p4_process("set", "P4DIFF", timeout=5)
-    if setting.returncode or any(
-        line.removeprefix(b"P4DIFF=").strip()
-        for line in setting.stdout.splitlines() if line.startswith(b"P4DIFF=")
-    ):
-        raise ToolError("Use the Perforce built-in diff for this tool. An external P4DIFF is configured or could not be checked.")
+    require_builtin_diff()
     rows = run_p4("diff", "-f", "-du", spec, client=client)
     parts = []
+    warned = False
     for row in rows:
+        if row.get("code") == "error" or (row.get("severity") or 0) > 0:
+            warned = True
+            continue
         if row.get("data"):
             parts.append(row["data"].rstrip("\r\n"))
         elif row.get("depotFile"):
             parts.append(f"==== {row['depotFile']} ====")
     diff = "\n".join(parts)
-    return {"diff": diff[:MAX_DIFF_CHARS], "truncated": len(diff) > MAX_DIFF_CHARS}
+    result = {"diff": diff[:MAX_DIFF_CHARS], "truncated": len(diff) > MAX_DIFF_CHARS}
+    if warned:
+        result["warning"] = "Perforce reported a diff warning. Check that the file has a synced revision."
+    return result
 
 
 @server.tool()
@@ -205,9 +281,12 @@ def p4_edit(
     record = opened_record(spec, client)
     if record.get("action") != "edit":
         raise ToolError("Perforce did not confirm the file was opened for edit. Inspect the opened files.")
-    if change is not None and record.get("change") != str(change):
+    opened_change = record.get("change")
+    if not isinstance(opened_change, str) or not opened_change:
+        raise ToolError("Perforce did not confirm the changelist. Inspect the opened files before retrying.")
+    if change is not None and opened_change != str(change):
         raise ToolError("The file is opened in a different changelist. Use p4_move_to_change to move it explicitly.")
-    return {"path": path, "change": record["change"], "opened": True}
+    return {"path": path, "change": opened_change, "opened": True}
 
 
 @server.tool()
@@ -248,4 +327,5 @@ def p4_move_to_change(
 
 
 if __name__ == "__main__":
+    project = project_directory(sys.argv)
     server.run(transport="stdio")

@@ -19,3 +19,9 @@ Cage 启用插件时自动启动 MCP 进程，经标准输入输出通信。插�
 4. 有写入工具调用时，在 Cage 的授权提示中核对文件和 changelist。若需保留逐次审批，使用单次允许。
 
 工具、权限、依赖和数据流向见 [插件说明](perforce/README.md)。
+
+回归测试可以从源码目录运行这条命令。
+
+```powershell
+uv run --no-project --python '>=3.13' --with 'mcp==1.25.0' --exclude-newer '2025-12-21T00:00:00Z' -- python -B -m unittest discover -s tests -v
+```
