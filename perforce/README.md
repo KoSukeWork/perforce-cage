@@ -15,7 +15,7 @@
 | `p4_create_change` | 新建空的待提交 changelist |
 | `p4_move_to_change` | 把一个已打开的文件移到指定的待提交 changelist |
 
-文件工具接受相对于当前项目目录的单个文件路径，并核对路径范围和 P4 映射。diff 使用 P4 内置比较。若 `P4DIFF` 或 `P4DIFFUNICODE` 指向外部程序，工具会提示清除相应设置。提交和撤销仍在 P4V 或终端中完成。
+文件工具接受相对于当前项目目录的单个文件路径，并核对路径范围和 P4 映射。diff 使用 P4 内置比较。插件在启动 `p4.exe` 时清除继承的 `DIFF` 和 `SHELL` 环境变量。若生效的 `P4DIFF`、`P4DIFFUNICODE`、`DIFF` 或 `SHELL` 会触发外部 diff，工具会提示移除相应设置。提交和撤销仍在 P4V 或终端中完成。
 
 ## 权限与数据流向
 

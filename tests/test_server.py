@@ -68,6 +68,18 @@ class ProjectTests(unittest.TestCase):
         with patch.object(Path, "cwd", return_value=cwd), patch.dict(os.environ, {"PATH": path}):
             self.assertEqual(server.p4_executable(), trusted / "p4.exe")
 
+    def test_p4_process_removes_only_diff_fallbacks_from_environment(self):
+        env = {"DIFF": "custom-diff", "SHELL": "custom-shell", "P4CONFIG": ".p4config", "P4CLIENT": "work"}
+        with (
+            patch.dict(os.environ, env, clear=True),
+            patch.object(server, "p4_executable", return_value=self.directory / "p4.exe"),
+            patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True),
+            patch.object(subprocess, "run") as run,
+        ):
+            server.p4_process("info")
+            self.assertEqual(dict(os.environ), env)
+        self.assertEqual(run.call_args.kwargs["env"], {"P4CONFIG": ".p4config", "P4CLIENT": "work"})
+
     def test_local_file_blocks_paths_outside_the_project(self):
         for path in ("../private.txt", "sub/../../private.txt", str(self.directory / "private.txt")):
             with self.subTest(path=path), patch.object(server, "p4_process") as p4:
@@ -107,21 +119,22 @@ class DiffTests(unittest.TestCase):
         self.addCleanup(workspace.stop)
         self.addCleanup(local_file.stop)
 
-    def test_both_external_diff_settings_block_before_diff(self):
+    def test_external_diff_settings_block_before_diff(self):
         cases = (
-            ([setting(b"P4DIFF=external.exe (set)\r\n")], "P4DIFF"),
-            ([setting(b""), setting(b"p4diffunicode=external.exe (config 'settings')\r\n")], "P4DIFFUNICODE"),
+            (b"P4DIFF=(set)\r\n", "P4DIFF"),
+            (b"P4DIFF=\r\np4diffunicode=(config 'sample')\r\n", "P4DIFFUNICODE"),
+            (b"DIFF=custom-diff\r\n", "DIFF"),
+            (b"SHELL=\r\n", "SHELL"),
         )
-        for results, key in cases:
-            with self.subTest(key=key), patch.object(server, "p4_process", side_effect=results) as p4:
+        for raw, key in cases:
+            with self.subTest(key=key), patch.object(server, "p4_process", return_value=setting(raw)) as p4:
                 with self.assertRaisesRegex(ToolError, rf"^{key} selects an external"):
                     server.p4_diff("example.txt")
-                self.assertEqual([call.args[1] for call in p4.call_args_list], ["P4DIFF", "P4DIFFUNICODE"][:len(results)])
+                p4.assert_called_once_with("set", "-q", "P4DIFF", "P4DIFFUNICODE", "DIFF", "SHELL", timeout=5)
 
     def test_empty_settings_allow_diff_and_diagnostics_are_redacted(self):
         responses = [
-            setting(b"p4diff= (config 'settings with spaces')\r\n"),
-            setting(b"P4DIFFUNICODE= (set)\r\n"),
+            setting(b"p4diff=\r\nP4DIFFUNICODE=\r\n"),
             output(
                 {"depotFile": "//depot/example.txt", "clientFile": "C:\\private\\example.txt", "severity": None},
                 {"severity": 2, "data": "C:\\private\\other.txt - file(s) not on client.\n"},
@@ -138,10 +151,11 @@ class DiffTests(unittest.TestCase):
         self.assertIn("diff", p4.call_args.args)
 
     def test_failed_setting_check_blocks_diff(self):
-        with patch.object(server, "p4_process", return_value=setting(b"", 1)) as p4:
-            with self.assertRaisesRegex(ToolError, "Could not verify"):
-                server.p4_diff("example.txt")
-            p4.assert_called_once()
+        for response in (setting(b"", 1), setting(b"unexpected response\r\n")):
+            with self.subTest(response=response), patch.object(server, "p4_process", return_value=response) as p4:
+                with self.assertRaisesRegex(ToolError, "Could not verify"):
+                    server.p4_diff("example.txt")
+                p4.assert_called_once()
 
     def test_edit_with_missing_changelist_reports_tool_error(self):
         with patch.object(server, "p4_process", side_effect=[output(), output({
@@ -149,6 +163,10 @@ class DiffTests(unittest.TestCase):
         })]):
             with self.assertRaisesRegex(ToolError, "did not confirm the changelist"):
                 server.p4_edit("example.txt")
+
+    def test_create_change_skips_records_with_null_data(self):
+        with patch.object(server, "run_p4", return_value=[{"data": None}, {"data": "Change 42 created."}]):
+            self.assertEqual(server.p4_create_change("Example"), {"change": 42})
 
 
 if __name__ == "__main__":

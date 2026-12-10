@@ -1,7 +1,7 @@
 {
   "name": "perforce",
   "displayName": "Perforce",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Inspect workspace changes, open files for edit, and organize pending changelists.",
   "engines": { "cage": ">=0.2.5" },
   "kind": "host",

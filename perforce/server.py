@@ -20,10 +20,7 @@ project: Path
 ChangeNumber = Annotated[int, Field(gt=0, le=2_147_483_647)]
 ResultLimit = Annotated[int, Field(ge=1, le=100)]
 MAX_DIFF_CHARS = 48_000
-EMPTY_SETTING_SOURCE = re.compile(
-    rb"[ \t]+\((?:set(?: -s)?|config '[^\r\n]*'|enviro '[^\r\n]*')\)[ \t]*",
-    re.IGNORECASE,
-)
+DIFF_SETTINGS = ("P4DIFF", "P4DIFFUNICODE", "DIFF", "SHELL")
 
 
 def project_directory(argv: list[str]) -> Path:
@@ -62,10 +59,14 @@ def p4_executable() -> Path:
 
 def p4_process(*args: str, data: bytes = b"", timeout: int = 35) -> subprocess.CompletedProcess:
     executable = p4_executable()
+    env = os.environ.copy()
+    env.pop("DIFF", None)
+    env.pop("SHELL", None)
     try:
         return subprocess.run(
             [str(executable), "--aliases=off", "-L", "en", "-d", str(project), *args],
             cwd=project,
+            env=env,
             input=data,
             capture_output=True,
             timeout=timeout,
@@ -227,18 +228,17 @@ def p4_pending_changes(limit: ResultLimit = 25) -> dict:
 
 
 def require_builtin_diff() -> None:
-    for key in ("P4DIFF", "P4DIFFUNICODE"):
-        setting = p4_process("set", key, timeout=5)
-        if setting.returncode:
+    setting = p4_process("set", "-q", *DIFF_SETTINGS, timeout=5)
+    if setting.returncode or setting.stderr:
+        raise ToolError("Could not verify the Perforce built-in diff settings.")
+    for line in setting.stdout.splitlines():
+        name, separator, value = line.partition(b"=")
+        key = name.decode("ascii", errors="replace").upper()
+        if not separator or key not in DIFF_SETTINGS:
             raise ToolError("Could not verify the Perforce built-in diff settings.")
-        for line in setting.stdout.splitlines():
-            if not line.strip():
-                continue
-            name, separator, value = line.partition(b"=")
-            if not separator or name.strip().upper() != key.encode("ascii"):
-                raise ToolError("Could not verify the Perforce built-in diff settings.")
-            if value.strip() and not EMPTY_SETTING_SOURCE.fullmatch(value):
-                raise ToolError(f"{key} selects an external diff program. Clear it to use the built-in diff.")
+        # Windows can select an external diff when a fallback variable is present.
+        if value or key in ("DIFF", "SHELL"):
+            raise ToolError(f"{key} selects an external diff program. Remove that setting to use the built-in diff.")
 
 
 @server.tool()
@@ -305,7 +305,7 @@ def p4_create_change(description: Annotated[str, Field(min_length=1, max_length=
     }
     rows = run_p4("change", "-i", client=client, form=form)
     for row in rows:
-        match = re.search(r"\bChange (\d+) created\b", row.get("data", ""))
+        match = re.search(r"\bChange (\d+) created\b", row.get("data") or "")
         if match:
             return {"change": int(match.group(1))}
     raise ToolError("Perforce did not return the new changelist number. List pending changelists before retrying.")
